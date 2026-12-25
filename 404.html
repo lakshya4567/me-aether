@@ -22,7 +22,10 @@ const projects=[
 {title:'VidClips',kind:'AI · Video analysis',desc:'An AI-assisted video analysis project exploring scene changes, camera motion, object tracking, text extraction, depth, colour and audio in structured outputs.',url:'https://github.com/lakshya4567/VidClips'},
 {title:'Echoes of the Unknown',kind:'Browser game',desc:'A browser-playable exploration game project, built around a multi-level experience and a character-led world.',url:'https://github.com/lakshya4567/echoes-of-the-unknown'}
 ];
-const path=location.pathname.replace(/\/+$/,'')||'/';
+const base=location.pathname.startsWith('/me-aether/')?'/me-aether':'';
+document.querySelectorAll('a[href^="/"]').forEach(a=>a.href=base+a.getAttribute('href'));
+const rawPath=location.pathname.replace(/\/+$/,'')||'/';
+const path=base&&rawPath.startsWith(base)?(rawPath.slice(base.length)||'/'):rawPath;
 const app=document.getElementById('app');
 const navLinks=[...document.querySelectorAll('#nav a')];navLinks.forEach(a=>{const p=new URL(a.href).pathname.replace(/\/+$/,'')||'/';if(p===path)a.classList.add('active')});
 const projectCards=()=>projects.map((p,i)=>'<article class="card project"><div class="number">PROJECT 0'+(i+1)+'</div><h3>'+p.title+'</h3><p>'+p.desc+'</p><div class="tag">'+p.kind+'</div><a href="'+p.url+'" target="_blank" rel="noreferrer">View project <span>↗</span></a></article>').join('');
