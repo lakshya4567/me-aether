@@ -48,7 +48,7 @@ footer{border-top:1px solid var(--line);padding:24px 0 34px;display:flex;justify
 .published-entry h3{font-size:clamp(21px,3vw,32px);font-weight:500;letter-spacing:-.05em;margin:0 0 8px}
 .published-entry p{font-size:14px;line-height:1.75;color:#aaa;margin:0;white-space:pre-wrap}
 .published-entry .entry-meta{font:10px var(--mono);color:#858982;letter-spacing:.08em;text-transform:uppercase;margin-bottom:8px}
-.published-entry a{font:10px var(--mono);color:var(--hot);text-transform:uppercase}
+.published-entry a,.published-entry button{font:10px var(--mono);color:var(--hot);text-transform:uppercase}.published-entry button{background:transparent;border:1px solid var(--line);padding:9px 12px;cursor:pointer}.published-entry .entry-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 @media(max-width:760px){.topbar .top-actions{gap:7px}.topbar .meta{display:none}.published-entry{grid-template-columns:1fr}.published-entry>a{justify-self:start}}
 
 </style></head>
@@ -82,7 +82,7 @@ if(path==='/'){import('three').then(T=>{const host=document.getElementById('stag
  const OWNER='lakshya4567',REPO='me-aether',BRANCH='main',TOKEN_KEY='aether_github_token';
  const token=()=>localStorage.getItem(TOKEN_KEY)||'';
  const page=path==='/'?'home':path.slice(1);
- const pageNames={home:'Home note',ideas:'Idea',theories:'Theory',portfolio:'Project',me:'About entry'};
+ const pageNames={home:'Home note',ideas:'Idea',theories:'Theory',portfolio:'Project',me:'About entry'};let editingId=null;
  const api=(p)=>'https://api.github.com/repos/'+OWNER+'/'+REPO+'/contents/'+p;
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const top=document.querySelector('.topbar');
@@ -111,32 +111,43 @@ if(path==='/'){import('three').then(T=>{const host=document.getElementById('stag
   };
   overlay.classList.add('open');input.focus();
  }
- function showAdd(){
-  const isProject=page==='portfolio';
-  title.textContent='Add '+(pageNames[page]||'entry');
-  help.textContent='This will be saved as a new commit in the '+page+' collection on GitHub.';
+ function showAdd(item=null){
+  editingId=item?.id||null;const isProject=page==='portfolio';
+  title.textContent=(item?'Edit ':'Add ')+(pageNames[page]||'entry');
+  help.textContent=item?'Your changes will update the existing GitHub entry.':'This will be saved as a new commit in the '+page+' collection on GitHub.';
   fields.innerHTML='<label for="entry-title">Title</label><input id="entry-title" maxlength="100" placeholder="Give it a title"><label for="entry-body">Description / content</label><textarea id="entry-body" maxlength="6000" placeholder="Write your entry…"></textarea>'+(isProject?'<label for="entry-kind">Category</label><input id="entry-kind" maxlength="80" placeholder="e.g. Web development"><label for="entry-url">Project URL (optional)</label><input id="entry-url" type="url" placeholder="https://…">':'<label for="entry-url">Related link (optional)</label><input id="entry-url" type="url" placeholder="https://…">');
-  buttons.innerHTML='<button type="button" id="entry-cancel">Cancel</button><button type="button" class="primary" id="entry-publish">Publish to GitHub ↗</button>';
+  if(item){fields.querySelector('#entry-title').value=item.title||'';fields.querySelector('#entry-body').value=item.body||'';fields.querySelector('#entry-url').value=item.url||'';const k=fields.querySelector('#entry-kind');if(k)k.value=item.kind||'';}
+  buttons.innerHTML='<button type="button" id="entry-cancel">Cancel</button><button type="button" class="primary" id="entry-publish">'+(item?'Save changes':'Publish to GitHub ↗')+'</button>';
   status.textContent='';buttons.querySelector('#entry-cancel').onclick=close;
   buttons.querySelector('#entry-publish').onclick=publish;
   overlay.classList.add('open');fields.querySelector('#entry-title').focus();
  }
  function syncControls(){addBtn.style.display=token()?'inline-block':'none'}
  function renderEntries(items){
-  const old=app.querySelector('.published-content');if(old)old.remove();if(!items.length)return;
+  const old=app.querySelector('.published-content');if(old)old.remove();
+  const empty=app.querySelector('.empty-field');if(empty)empty.style.display=items.length?'none':'';
+  if(!items.length)return;
   const section=document.createElement('section');section.className='published-content';
   const heading=document.createElement('div');heading.className='published-heading';heading.textContent='Published entries / '+page;section.append(heading);
   items.forEach(item=>{
    const article=document.createElement('article');article.className='published-entry';
    const body=document.createElement('div'),h=document.createElement('h3'),metaLine=document.createElement('div'),p=document.createElement('p');
    h.textContent=item.title||'Untitled';metaLine.className='entry-meta';metaLine.textContent=(item.kind?item.kind+' · ':'')+(item.date||'');p.textContent=item.body||'';body.append(metaLine,h,p);article.append(body);
-   if(item.url){const a=document.createElement('a');a.href=item.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Open ↗';article.append(a)}
+   const actions=document.createElement('div');actions.className='entry-actions';
+   if(item.url){const a=document.createElement('a');a.href=item.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Open ↗';actions.append(a)}
+   if(token()){const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.addEventListener('click',()=>showAdd(item));actions.append(edit)}
+   if(actions.childNodes.length)article.append(actions);
    section.append(article);
   });
   app.append(section);
  }
  async function readPublic(){
-  try{const r=await fetch('https://raw.githubusercontent.com/'+OWNER+'/'+REPO+'/'+BRANCH+'/content/'+page+'.json?ts='+Date.now());if(!r.ok)return [];const data=await r.json();return Array.isArray(data)?data:[]}catch{return []}
+  try{
+   const r=await fetch(api('content/'+page+'.json')+'?ref='+BRANCH+'&ts='+Date.now(),{headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}});
+   if(!r.ok)return [];
+   const current=await r.json(),binary=atob((current.content||'').replace(/\\s/g,'')),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0)),data=JSON.parse(new TextDecoder().decode(bytes));
+   return Array.isArray(data)?data:[];
+  }catch(e){console.error('Could not load published entries:',e);return []}
  }
  async function publish(){
   const t=token(),name=fields.querySelector('#entry-title').value.trim(),body=fields.querySelector('#entry-body').value.trim(),url=fields.querySelector('#entry-url')?.value.trim()||'',kind=fields.querySelector('#entry-kind')?.value.trim()||'';
@@ -149,15 +160,15 @@ if(path==='/'){import('three').then(T=>{const host=document.getElementById('stag
    let items=[],sha;
    if(get.ok){const current=await get.json();sha=current.sha;const binary=atob((current.content||'').replace(/\s/g,''));const bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));const decoded=new TextDecoder().decode(bytes);items=JSON.parse(decoded);if(!Array.isArray(items))throw new Error('The content file is not a JSON array.')}
    else if(get.status!==404)throw new Error('Could not read content file (HTTP '+get.status+').');
-   const entry={id:Date.now().toString(),title:name,body,kind,url,date:new Date().toISOString().slice(0,10)};
-   items.push(entry);
+   const entry={id:editingId||Date.now().toString(),title:name,body,kind,url,date:new Date().toISOString().slice(0,10)};
+   if(editingId){const index=items.findIndex(x=>String(x.id)===String(editingId));if(index<0)throw new Error('This entry no longer exists. Refresh and try again.');items[index]=entry}else items.push(entry);
    const content=JSON.stringify(items,null,2)+'\n';const encoded=btoa(Array.from(new TextEncoder().encode(content),b=>String.fromCharCode(b)).join(''));
    const payload={message:'Add '+page+' entry: '+name,content:encoded,branch:BRANCH};if(sha)payload.sha=sha;
    const put=await fetch(api(file),{method:'PUT',headers,body:JSON.stringify(payload)});
    if(!put.ok){const err=await put.json().catch(()=>({}));throw new Error(err.message||'GitHub could not save this entry (HTTP '+put.status+').')}
-   renderEntries(items);status.textContent='Published! Your GitHub Pages site will update shortly.';setTimeout(close,1000);
+   editingId=null;renderEntries(items);status.textContent='Saved to GitHub! Your site will update shortly.';setTimeout(close,1000);
   }catch(e){status.textContent=e.message}
-  finally{publishBtn.disabled=false;publishBtn.textContent='Publish to GitHub ↗'}
+  finally{publishBtn.disabled=false;publishBtn.textContent=editingId?'Save changes':'Publish to GitHub ↗'}
  }
  keyBtn.addEventListener('click',showKey);addBtn.addEventListener('click',showAdd);syncControls();readPublic().then(renderEntries);
 })();
